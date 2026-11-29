@@ -13,7 +13,10 @@ enum Links {
     }
 
     private static func param(_ url: URL, _ name: String) -> String? {
-        URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == name }?.value
+        // Search pages write spaces as "+", which URLComponents leaves as it is.
+        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedQueryItems,
+              let raw = items.first(where: { $0.name == name })?.value else { return nil }
+        return raw.replacingOccurrences(of: "+", with: "%20").removingPercentEncoding ?? raw
     }
 
     static func isGoogle(_ url: URL) -> Bool {
