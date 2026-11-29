@@ -80,5 +80,21 @@ check('one video opened on its own is judged with a reason', ex.prompt.includes(
 check('the schema is the extension schema', B.schema() === JSON.stringify(focus.VERDICT_SCHEMA));
 check('no long dashes anywhere in the bundle', !/[\u2013\u2014]/.test(fs.readFileSync(path.join(HERE, '..', 'Web', 'brain.js'), 'utf8')));
 
+console.log('\nAway from home');
+const home = JSON.parse(B.prompt(JSON.stringify({ kind: 'search', query: 'how tall is a giraffe', now })));
+const out_ = JSON.parse(B.prompt(JSON.stringify({ kind: 'search', query: 'how tall is a giraffe', away: true, now })));
+check('away asks a different question about the same search', out_.system !== home.system && out_.prompt === home.prompt);
+check('away allows curiosity and blocks games and sport', /animals and nature, the human body/.test(out_.system) && /sport: matches/.test(out_.system) && !out_.system.includes('Web searches (Google'));
+check('home is unchanged', home.system.includes('Web searches (Google') && !home.system.includes('away from home'));
+check('away needs a surer no', JSON.parse(B.decide(v('distraction', 0.75), false, true)).blocked === false && JSON.parse(B.decide(v('distraction', 0.75), false, false)).blocked === true);
+const wiki = [{ url: 'https://www.imdb.com/name/nm0000000/', title: 'A writer', snippet: 'Biography' }];
+check('the entertainment site list is a home rule', JSON.parse(B.prepare(JSON.stringify(wiki), false))[0].local.noise === true && JSON.parse(B.prepare(JSON.stringify(wiki), true))[0].local === null);
+check('adult and Shorts stay out away too', JSON.parse(B.prepare(JSON.stringify([raw[3]]), true))[0].local.noise === true);
+const asp = JSON.parse(B.siftPrompt(JSON.stringify({ items, query: 'sharks', site: 'youtube', away: true })));
+check('away sorts lists by its own rules, same answer format', /whole point is killing time/.test(asp.system) && /noise: the numbers/.test(asp.system) && asp.prompt.includes('sharks'));
+const aex = JSON.parse(B.siftPrompt(JSON.stringify({ items: [prep[0].item], site: 'youtube', explain: true, away: true })));
+check('away explains a single video the same way', aex.system.includes('noise: 1 |'));
+check('no long dashes in the away rules', !/[\u2013\u2014]/.test(out_.system + asp.system));
+
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

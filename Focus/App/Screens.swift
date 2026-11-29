@@ -1,10 +1,14 @@
 import SwiftUI
+import UIKit
 
 // MARK: home
 
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var place = Place.shared
     @FocusState private var fieldFocused: Bool
+    @State private var confirmMove = false
+    @State private var noFix = false
 
     private static let clock: DateFormatter = {
         let f = DateFormatter()
@@ -51,6 +55,7 @@ struct HomeView: View {
                 }
                 .padding(.top, 14)
 
+                placeLine.padding(.top, 8)
                 recent.padding(.top, 30)
             }
             .padding(.horizontal, 24)
@@ -61,6 +66,78 @@ struct HomeView: View {
         .onAppear { fieldFocused = true }
         .onChange(of: model.focusField) { _, _ in fieldFocused = true }
     }
+
+    /// Which rules are in force, and the one thing to do about it.
+    private var placeLine: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Dot(filled: !place.away, size: 8)
+                Text(placeText)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            switch place.status {
+            case .noHome:
+                placeButton("I am home now") { noFix = !place.setHomeHere() }
+            case .notAsked:
+                placeButton("Allow location") { place.ask() }
+            case .denied, .approximate:
+                placeButton("Open Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+            case .away where place.movesAt == nil:
+                placeButton("Home has moved? Set it here") { confirmMove = true }
+            default:
+                EmptyView()
+            }
+            if let when = place.movesAt {
+                Text("Home moves to the new place on \(Self.moveDay.string(from: when)).")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.faint)
+                placeButton("Keep the old home") { place.cancelMove() }
+            }
+            if noFix, place.status == .noHome {
+                Text("No exact position yet. Try again in a few seconds.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.faint)
+            }
+        }
+        .confirmationDialog("Make this place home?", isPresented: $confirmMove, titleVisibility: .visible) {
+            Button("Make it home in 24 hours") { noFix = !place.setHomeHere() }
+        } message: {
+            Text("The change takes effect after a day. Until then your old home counts.")
+        }
+    }
+
+    private var placeText: String {
+        switch place.status {
+        case .home: return "At home. Searches are strict."
+        case .away: return "Away from home. Curiosity passes."
+        case .noHome: return "Strict everywhere until you set home."
+        case .notAsked: return "Strict until Focus may see where you are."
+        case .denied: return "Strict. Location is off for Focus."
+        case .approximate: return "Strict. Precise Location is off for Focus."
+        case .finding: return "Finding where you are. Strict until then."
+        }
+    }
+
+    private func placeButton(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(Theme.fg)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.line2, lineWidth: 1))
+            .buttonStyle(.plain)
+    }
+
+    private static let moveDay: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_GB")
+        f.dateFormat = "EEEE HH:mm"
+        return f
+    }()
 
     private var field: some View {
         HStack(spacing: 10) {
@@ -277,6 +354,7 @@ struct BlockedView: View {
 struct BrowserScreen: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var browser = Browser.shared
+    @ObservedObject private var place = Place.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -299,6 +377,11 @@ struct BrowserScreen: View {
                             .foregroundStyle(Theme.fg)
                             .lineLimit(1)
                         Spacer(minLength: 0)
+                        if place.away {
+                            Text("away")
+                                .font(Theme.mono(11))
+                                .foregroundStyle(Theme.faint)
+                        }
                     }
                     .padding(.horizontal, 12)
                     .frame(height: 38)

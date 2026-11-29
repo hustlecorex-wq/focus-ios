@@ -6,6 +6,7 @@ import SwiftUI
 @main
 struct FocusApp: App {
     @StateObject private var model = AppModel.shared
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
@@ -13,7 +14,17 @@ struct FocusApp: App {
                 .environmentObject(model)
                 .preferredColorScheme(.dark)
                 .tint(Theme.fg)
-                .task { model.demo(CommandLine.arguments) }
+                .task {
+                    Place.shared.resume()
+                    model.demo(CommandLine.arguments)
+                }
+        }
+        .onChange(of: phase) { _, next in
+            switch next {
+            case .active: Place.shared.resume()
+            case .background: Place.shared.pause()
+            default: break
+            }
         }
     }
 }

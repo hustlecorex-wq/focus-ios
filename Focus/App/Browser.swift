@@ -79,6 +79,15 @@ final class Browser: NSObject, ObservableObject {
         webView.evaluateJavaScript("document.querySelectorAll('video,audio').forEach(function (m) { try { m.pause() } catch (e) {} })")
     }
 
+    /// He left home or came back: every video answer belongs to the old place, and an open
+    /// Google or YouTube page is checked again under the new rules.
+    func placeChanged() {
+        gates = [:]
+        blockedVideos = [:]
+        guard AppModel.shared.browsing, let url = webView.url, Links.isGoogle(url) || Links.isYouTube(url) else { return }
+        webView.reload()
+    }
+
     func forgetGate(_ id: String) {
         gates[id] = .ok
         blockedVideos[id] = nil

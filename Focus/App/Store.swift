@@ -21,12 +21,27 @@ struct Recent: Codable, Hashable, Identifiable {
     var id: String { (youtube ? "y:" : "w:") + query.lowercased() }
 }
 
+/// A point on the map, saved on this phone only.
+struct Spot: Codable {
+    var lat: Double
+    var lon: Double
+}
+
+/// A new home that counts from `from`.
+struct PendingSpot: Codable {
+    var spot: Spot
+    var from: Date
+}
+
 struct StoreData: Codable {
     var searches: [String: SearchMemo] = [:]
     var sift: [String: SiftMemo] = [:]
     var recent: [Recent] = []
     /// Explained or opened anyway: let through for 30 minutes. Keys `s:<search>` or `v:<video id>`.
     var passes: [String: Date] = [:]
+    /// Optional, so a file saved by an older version still loads.
+    var home: Spot?
+    var nextHome: PendingSpot?
 }
 
 /// Everything the app remembers, in one JSON file in Application Support. Nothing leaves the phone

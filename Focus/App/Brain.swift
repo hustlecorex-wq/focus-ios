@@ -66,9 +66,10 @@ final class Brain {
     }
 
     /// The question for a web search or a video, with `because` when they explained a block.
-    func prompt(kind: String, query: String = "", title: String = "", channel: String = "", url: String = "", because: String? = nil) -> Prompt? {
+    func prompt(kind: String, query: String = "", title: String = "", channel: String = "", url: String = "",
+                because: String? = nil, away: Bool = false) -> Prompt? {
         var page: [String: Any] = ["kind": kind, "query": query, "title": title, "channel": channel, "url": url,
-                                   "now": Date().timeIntervalSince1970 * 1000]
+                                   "away": away, "now": Date().timeIntervalSince1970 * 1000]
         if let because { page["because"] = because }
         guard let out = json(call("prompt", [encode(page)])) as? [String: Any],
               let system = out["system"] as? String, let prompt = out["prompt"] as? String else { return nil }
@@ -76,8 +77,8 @@ final class Brain {
     }
 
     /// The model's answer, weighed like the extension weighs it. Nil when it cannot be read.
-    func decide(_ answer: String, explained: Bool) -> Decision? {
-        guard let out = json(call("decide", [answer, explained])) as? [String: Any],
+    func decide(_ answer: String, explained: Bool, away: Bool = false) -> Decision? {
+        guard let out = json(call("decide", [answer, explained, away])) as? [String: Any],
               (out["readable"] as? Bool) == true else { return nil }
         return Decision(blocked: (out["blocked"] as? Bool) == true, reason: (out["reason"] as? String) ?? "")
     }
@@ -89,8 +90,8 @@ final class Brain {
     }
 
     /// What a page sent, cleaned, keyed, and settled by the local rules where they can.
-    func prepare(_ raw: [[String: Any]]) -> [Prepared] {
-        guard let out = json(call("prepare", [encode(raw)])) as? [Any] else {
+    func prepare(_ raw: [[String: Any]], away: Bool = false) -> [Prepared] {
+        guard let out = json(call("prepare", [encode(raw), away])) as? [Any] else {
             return raw.map { _ in Prepared(item: nil, key: "", local: nil) }
         }
         return out.map { entry in
@@ -104,8 +105,9 @@ final class Brain {
         }
     }
 
-    func siftPrompt(items: [[String: Any]], query: String, site: String, where place: String = "", explain: Bool = false) -> Prompt? {
-        let p: [String: Any] = ["items": items, "query": query, "site": site, "where": place, "explain": explain]
+    func siftPrompt(items: [[String: Any]], query: String, site: String, where place: String = "", explain: Bool = false,
+                    away: Bool = false) -> Prompt? {
+        let p: [String: Any] = ["items": items, "query": query, "site": site, "where": place, "explain": explain, "away": away]
         guard let out = json(call("siftPrompt", [encode(p)])) as? [String: Any],
               let system = out["system"] as? String, let prompt = out["prompt"] as? String else { return nil }
         return Prompt(system: system, prompt: prompt)

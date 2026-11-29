@@ -25,6 +25,9 @@ struct VideoOutcome {
 /// Every decision the app makes, cheapest first: local rules, memory, then one model call.
 /// When the model cannot be reached it lets things through, like the extension: blocking real
 /// work is the failure that gets a filter deleted.
+///
+/// Home and away have their own rules (see Place), so everything remembered is remembered for the
+/// place it was decided in: a search let through at school is asked again at home.
 @MainActor
 final class Judge {
     static let shared = Judge()
@@ -37,6 +40,8 @@ final class Judge {
         q.lowercased().split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
+    private static func scope(_ away: Bool) -> String { away ? "away:" : "" }
+
     private func passed(_ key: String) -> Bool {
         guard let at = store.data.passes[key] else { return false }
         return Date().timeIntervalSince(at) < Store.passTTL
@@ -48,8 +53,9 @@ final class Judge {
 
     /// Known to be fine without asking: answered yes recently, or explained.
     func searchIsClear(_ q: String) -> Bool {
-        let key = Self.norm(q)
-        if passed("s:" + key) { return true }
+        let scope = Self.scope(Place.shared.away)
+        let key = scope + Self.norm(q)
+        if passed(scope + "s:" + Self.norm(q)) { return true }
         guard let memo = store.data.searches[key], Date().timeIntervalSince(memo.at) < Store.searchTTL else { return false }
         return !memo.blocked
     }
@@ -57,8 +63,10 @@ final class Judge {
     // MARK: searches
 
     func search(_ q: String) async -> SearchOutcome {
-        let key = Self.norm(q)
-        if passed("s:" + key) { return .allowed(checked: true) }
+        let away = await Place.shared.settledAway()
+        let scope = Self.scope(away)
+        let key = scope + Self.norm(q)
+        if passed(scope + "s:" + Self.norm(q)) { return .allowed(checked: true) }
         let local = brain.searchLocal(q)
         if !local.isEmpty {
             remember(key, blocked: true, reason: local)
@@ -67,10 +75,10 @@ final class Judge {
         if let memo = store.data.searches[key], Date().timeIntervalSince(memo.at) < Store.searchTTL {
             return memo.blocked ? .blocked(reason: memo.reason) : .allowed(checked: true)
         }
-        guard let p = brain.prompt(kind: "search", query: q) else { return .allowed(checked: false) }
+        guard let p = brain.prompt(kind: "search", query: q, away: away) else { return .allowed(checked: false) }
         do {
             let answer = try await Gemini.ask(system: p.system, prompt: p.prompt, schema: brain.schema)
-            guard let d = brain.decide(answer, explained: false) else { return .allowed(checked: false) }
+            guard let d = brain.decide(answer, explained: false, away: away) else { return .allowed(checked: false) }
             let reason = d.reason.isEmpty ? "That search is only entertainment." : d.reason
             remember(key, blocked: d.blocked, reason: reason)
             return d.blocked ? .blocked(reason: reason) : .allowed(checked: true)
@@ -88,13 +96,14 @@ final class Judge {
         let words = because.split(whereSeparator: { $0.isWhitespace }).count
         if words < 4 { return ExplainOutcome(accepted: false, reason: "Say what you need it for, in a few real words.", tooShort: true) }
         let kind = block.kind == .video ? "video" : "search"
+        let away = Place.shared.away
         guard let p = brain.prompt(kind: kind, query: block.query, title: block.title, channel: block.channel,
-                                   url: block.url?.absoluteString ?? "", because: because) else {
+                                   url: block.url?.absoluteString ?? "", because: because, away: away) else {
             return ExplainOutcome(accepted: false, reason: "The check is not working in this build.", unreachable: true)
         }
         do {
             let answer = try await Gemini.ask(system: p.system, prompt: p.prompt, schema: brain.schema)
-            guard let d = brain.decide(answer, explained: true) else {
+            guard let d = brain.decide(answer, explained: true, away: away) else {
                 return ExplainOutcome(accepted: false, reason: "The answer made no sense. Try again.", unreachable: true)
             }
             if !d.blocked { passBlock(block) }
@@ -106,9 +115,10 @@ final class Judge {
 
     /// Explained or opened anyway: let this exact search or video through for 30 minutes.
     func passBlock(_ block: Block) {
+        let scope = Self.scope(Place.shared.away)
         switch block.kind {
-        case .search: pass("s:" + Self.norm(block.query))
-        case .video: if let id = block.videoId { pass("v:" + id) }
+        case .search: pass(scope + "s:" + Self.norm(block.query))
+        case .video: if let id = block.videoId { pass(scope + "v:" + id) }
         default: break
         }
     }
@@ -117,7 +127,9 @@ final class Judge {
 
     /// One page of results: true for each one that is noise. Same order as `raw`.
     func sift(raw: [[String: Any]], query: String, site: String, where place: String) async -> [Bool] {
-        let prepared = brain.prepare(raw)
+        let away = await Place.shared.settledAway()
+        let scope = Self.scope(away)
+        let prepared = brain.prepare(raw, away: away)
         var noise = Array(repeating: false, count: raw.count)
         var ask: [(index: Int, item: [String: Any], key: String)] = []
         var asked = Set<String>()
@@ -128,8 +140,8 @@ final class Judge {
                 noise[i] = local.noise
                 continue
             }
-            if passed(p.key) { continue }
-            if let memo = store.data.sift[p.key], memo.v == brain.siftVersion, now.timeIntervalSince(memo.at) < Store.siftTTL {
+            if passed(scope + p.key) { continue }
+            if let memo = store.data.sift[scope + p.key], memo.v == brain.siftVersion, now.timeIntervalSince(memo.at) < Store.siftTTL {
                 noise[i] = memo.noise
                 continue
             }
@@ -138,19 +150,19 @@ final class Judge {
             ask.append((i, item, p.key))
         }
         guard !ask.isEmpty,
-              let p = brain.siftPrompt(items: ask.map { $0.item }, query: query, site: site, where: place) else { return noise }
+              let p = brain.siftPrompt(items: ask.map { $0.item }, query: query, site: site, where: place, away: away) else { return noise }
         guard let answer = try? await Gemini.ask(system: p.system, prompt: p.prompt, schema: brain.schema),
               let picked = brain.siftParse(answer, count: ask.count) else { return noise }
         let at = Date()
         store.update { data in
             for (j, a) in ask.enumerated() {
-                data.sift[a.key] = SiftMemo(noise: picked.contains(j), why: "", at: at, v: self.brain.siftVersion)
+                data.sift[scope + a.key] = SiftMemo(noise: picked.contains(j), why: "", at: at, v: self.brain.siftVersion)
             }
         }
         for (j, a) in ask.enumerated() where picked.contains(j) { noise[a.index] = true }
         // The same video twice on one page gets the one answer.
         for (i, p) in prepared.enumerated() where !p.key.isEmpty {
-            if let memo = store.data.sift[p.key], memo.noise { noise[i] = true }
+            if let memo = store.data.sift[scope + p.key], memo.noise { noise[i] = true }
         }
         return noise
     }
@@ -159,16 +171,18 @@ final class Judge {
 
     /// A video opened on its own. A list already sorted it in most cases, so the answer is instant.
     func video(id: String) async -> VideoOutcome {
-        if let running = videoTasks[id] { return await running.value }
-        let task = Task { await self.judgeVideo(id: id) }
-        videoTasks[id] = task
+        let away = await Place.shared.settledAway()
+        let running = Self.scope(away) + id
+        if let task = videoTasks[running] { return await task.value }
+        let task = Task { await self.judgeVideo(id: id, away: away) }
+        videoTasks[running] = task
         let out = await task.value
-        videoTasks[id] = nil
+        videoTasks[running] = nil
         return out
     }
 
-    private func judgeVideo(id: String) async -> VideoOutcome {
-        let key = "v:" + id
+    private func judgeVideo(id: String, away: Bool) async -> VideoOutcome {
+        let key = Self.scope(away) + "v:" + id
         let ok = VideoOutcome(noise: false, why: "", title: "", channel: "")
         if passed(key) { return ok }
         if let memo = store.data.sift[key], memo.v == brain.siftVersion, Date().timeIntervalSince(memo.at) < Store.siftTTL {
@@ -177,13 +191,13 @@ final class Judge {
         }
         let info = await oEmbed(id)
         let raw: [String: Any] = ["url": "https://www.youtube.com/watch?v=\(id)", "title": info.title, "channel": info.channel, "videoId": id]
-        guard let prepared = brain.prepare([raw]).first, let item = prepared.item else { return ok }
+        guard let prepared = brain.prepare([raw], away: away).first, let item = prepared.item else { return ok }
         if let local = prepared.local {
             return VideoOutcome(noise: local.noise, why: local.noise ? "That is \(local.why)." : "", title: info.title, channel: info.channel)
         }
         // A known noise video without a reason yet still needs its title to explain the block.
         guard !info.title.isEmpty,
-              let p = brain.siftPrompt(items: [item], query: "", site: "youtube", explain: true),
+              let p = brain.siftPrompt(items: [item], query: "", site: "youtube", explain: true, away: away),
               let answer = try? await Gemini.ask(system: p.system, prompt: p.prompt, schema: brain.schema),
               let picked = brain.siftParse(answer, count: 1) else {
             if let memo = store.data.sift[key], memo.noise {

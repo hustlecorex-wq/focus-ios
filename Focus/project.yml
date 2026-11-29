@@ -17,7 +17,7 @@ options:
   createIntermediateGroups: true
 settings:
   base:
-    MARKETING_VERSION: "1.0.0"
+    MARKETING_VERSION: "1.1.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
@@ -50,6 +50,7 @@ targets:
         UIRequiresFullScreen: true
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
+        NSLocationWhenInUseUsageDescription: Focus checks whether you are at home. At home searches are strict, away they are relaxed. Your position stays on this phone.
         # Filled in on the build machine by postgen.sh. Empty: nothing is checked, the app says so.
         FXGeminiKey: ""
     settings:

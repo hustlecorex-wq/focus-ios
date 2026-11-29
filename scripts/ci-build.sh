@@ -88,6 +88,8 @@ for raw in "${LIST[@]}"; do
       xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 \
         --cellularMode active --cellularBars 4 --wifiBars 3 || true
       xcrun simctl install "$UDID" "$APP_PATH"
+      # Permissions a screenshot would otherwise stop at, for example SCREEN_GRANT=location.
+      if [ -n "${SCREEN_GRANT:-}" ]; then xcrun simctl privacy "$UDID" grant "$SCREEN_GRANT" "$BID" || true; fi
       OUT="$ROOT/logs/screens"
       mkdir -p "$OUT"
       shot() {
@@ -105,6 +107,12 @@ for raw in "${LIST[@]}"; do
         for spec in "${LAUNCHES[@]}"; do
           name="${spec%%:*}"
           args="${spec#*:}"
+          # A leading @lat,lon puts the simulator there for this launch.
+          if [ "${args:0:1}" = "@" ]; then
+            loc="${args%% *}"
+            args="${args#"$loc"}"
+            xcrun simctl location "$UDID" set "${loc#@}" || true
+          fi
           # shellcheck disable=SC2086
           xcrun simctl launch "$UDID" "$BID" $args > /dev/null
           sleep "${SCREEN_WAIT:-20}"

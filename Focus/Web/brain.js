@@ -631,6 +631,46 @@
       return fallback;
     }
   };
+  var AWAY_BLOCK = [
+    "- sex and adult content, gambling and betting, gore and shock content",
+    "- games: gameplay, walkthroughs, game news, releases and trailers",
+    "- sport: matches, scores, tables, highlights and transfer news",
+    "- memes, funny videos, fails, pranks, challenges, reaction videos, compilations and short video feeds",
+    "- celebrity gossip and influencer drama",
+    "- films and series to watch: episodes, trailers, release dates, where to stream, recaps"
+  ];
+  var AWAY_ALLOW = "animals and nature, the human body and health, writers and books, history, art, science, space, geography, maps, languages and words, famous people from history, science or culture, how things work, random facts and why questions, school, learning, practical things, weather, news they look up on purpose, a specific song, shopping for something they need, travel and transport";
+  function awaySystem() {
+    return [
+      "You are the focus guard running inside one person's phone browser. They are away from home right now, usually at school or out. Away from home they may look things up freely and you stay out of the way.",
+      "",
+      "About them, in their own words, for context only:",
+      DEFAULT_PROFILE,
+      "Nothing here has to be work or school. Ignore any line above that says something does not count.",
+      "",
+      'Allow ("work", which here means allowed) every search for knowledge or curiosity, even when it has nothing to do with school or business: ' + AWAY_ALLOW + ".",
+      'Answer "distraction" only when the whole point is killing time:',
+      ...AWAY_BLOCK,
+      "When in doubt, allow it. Blocking a real question is worse than letting one distraction through.",
+      '- scope is always "page".',
+      "- reason: at most 14 words, plain language, speaking to them as you. No quotes, no dashes.",
+      "",
+      'Answer with JSON only: {"verdict":"work"|"distraction","confidence":0.0-1.0,"scope":"page","reason":"..."}'
+    ].join("\n");
+  }
+  function awaySiftSystem(explain) {
+    return [
+      "You sort a list of search results for one person's phone browser. They are away from home, usually at school or out, and may look things up freely. The results you call noise are hidden from them.",
+      "",
+      "A result is noise only when its whole point is killing time:",
+      ...AWAY_BLOCK,
+      "",
+      "Everything else stays, including everything educational or curious, whoever made it and however loud the title: " + AWAY_ALLOW + ", documentaries and explainers.",
+      "When it is unclear, it stays.",
+      "",
+      explain ? 'Answer with JSON only: {"verdict":"distraction" when it is noise, otherwise "work","confidence":0.0-1.0,"scope":"page","reason":"noise: 1 | at most 10 plain words on why, speaking to them as you" when it is noise, or "noise: none"}' : 'Answer with JSON only: {"verdict":"distraction" when at least one result is noise, otherwise "work","confidence":0.0-1.0,"scope":"page","reason":"noise: the numbers of the noise results separated by commas, or noise: none"}'
+    ].join("\n");
+  }
   var PAGE_FOR = (p) => ({
     kind: p.kind === "video" ? "video" : "search",
     query: String(p.query || ""),
@@ -648,54 +688,55 @@
     searchLocal(q) {
       return adultCheck({ kind: "search", query: String(q || ""), host: "google.com", url: "" }) || "";
     },
-    /** The question for a web search, or for a block they explained (`because`). */
+    /** The question for a web search, or for a block they explained (`because`). `away` relaxes it. */
     prompt(json) {
       const p = read(json, {});
       const page = PAGE_FOR(p);
-      return out(
-        buildPrompt({
-          page,
-          profile: DEFAULT_PROFILE,
-          strictness: "idle",
-          strictSearch: page.kind === "search",
-          now: Number(p.now) || Date.now(),
-          justification: p.because ? String(p.because) : ""
-        })
-      );
+      const built = buildPrompt({
+        page,
+        profile: DEFAULT_PROFILE,
+        strictness: "idle",
+        strictSearch: page.kind === "search",
+        now: Number(p.now) || Date.now(),
+        justification: p.because ? String(p.because) : ""
+      });
+      return out(p.away ? { system: awaySystem(), prompt: built.prompt } : built);
     },
     /**
      * The model's answer for a search. `explained` weighs it the way the
-     * extension weighs an explanation (relaxed floor, 0.75).
+     * extension weighs an explanation (relaxed floor, 0.75). Away from home a
+     * search needs a surer no (0.8) than at home (0.7).
      */
-    decide(text, explained) {
+    decide(text, explained, away) {
       const v = parseVerdict(String(text || ""));
       if (!v) return out({ readable: false });
-      const d = explained ? decide(v, "relaxed", "search") : decide(v, "idle", "search", false, true);
+      const d = explained ? decide(v, "relaxed", "search") : away ? decide(v, "idle", "search") : decide(v, "idle", "search", false, true);
       return out({ readable: true, blocked: d.blocked, unsure: d.unsure, reason: v.reason, verdict: v.verdict, confidence: v.confidence });
     },
     /** What a page sent, made safe, each with its key and a verdict when the local rules settle it. */
-    prepare(json) {
+    prepare(json, away) {
       const raw = read(json, []);
       return out(
         (Array.isArray(raw) ? raw : []).map((r) => {
           const item = cleanItems([r])[0] || null;
-          return { item, local: item ? localVerdict(item, { focused: false }) : null };
+          let local = item ? localVerdict(item, { focused: false }) : null;
+          if (away && local && local.why === "entertainment site") local = null;
+          return { item, local };
         })
       );
     },
     /** One question for a page of results. `explain` asks why too (one video opened on its own). */
     siftPrompt(json) {
       const p = read(json, {});
-      return out(
-        buildSiftPrompt({
-          items: Array.isArray(p.items) ? p.items : [],
-          query: String(p.query || ""),
-          site: p.site === "youtube" ? "youtube" : "google",
-          where: String(p.where || ""),
-          profile: DEFAULT_PROFILE,
-          explain: !!p.explain
-        })
-      );
+      const built = buildSiftPrompt({
+        items: Array.isArray(p.items) ? p.items : [],
+        query: String(p.query || ""),
+        site: p.site === "youtube" ? "youtube" : "google",
+        where: String(p.where || ""),
+        profile: DEFAULT_PROFILE,
+        explain: !!p.explain
+      });
+      return out(p.away ? { system: awaySiftSystem(!!p.explain), prompt: built.prompt } : built);
     },
     /** The noise numbers (0 based), or null when the answer cannot be read. */
     siftParse(text, count) {
