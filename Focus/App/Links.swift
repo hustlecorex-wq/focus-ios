@@ -103,10 +103,15 @@ enum Links {
     }
 
     /// The same Google search with the Web filter on, or nil when a tab (images, news) was picked.
+    /// Google's "Short videos" tab (udm=39) is a feed of Shorts and TikToks: it becomes Web too.
     static func withWebFilter(_ url: URL) -> URL? {
         guard isGoogle(url), var c = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
-        let items = c.queryItems ?? []
-        if items.contains(where: { $0.name == "udm" || $0.name == "tbm" }) { return nil }
+        var items = c.queryItems ?? []
+        if items.contains(where: { $0.name == "udm" && $0.value == "39" }) {
+            items.removeAll { $0.name == "udm" }
+        } else if items.contains(where: { $0.name == "udm" || $0.name == "tbm" }) {
+            return nil
+        }
         c.queryItems = items + [URLQueryItem(name: "udm", value: "14")]
         return c.url
     }

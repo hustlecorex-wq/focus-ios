@@ -66,6 +66,8 @@
 /* Google: ads */
 html[data-fx-site="google"] #tads, html[data-fx-site="google"] #tadsb, html[data-fx-site="google"] #bottomads,
 html[data-fx-site="google"] [data-text-ad] { display: none !important; }
+/* Google: the Short videos tab (the app turns udm=39 into Web anyway) */
+html[data-fx-site="google"] a[href*="udm=39"] { display: none !important; }
 
 /* YouTube: Shorts, previews, the next video, comments, ads, the home feed */
 ytm-video-preview, #video-preview-portal > ytm-video-preview,
