@@ -8,7 +8,7 @@
 */
 
 import { buildPrompt, parseVerdict, decide, adultCheck, VERDICT_SCHEMA, DEFAULT_PROFILE } from "EXT/focus.js";
-import { buildSiftPrompt, parseSift, parseSiftWhy, cleanItems, localVerdict, SIFT_VERSION } from "EXT/sift.js";
+import { buildSiftPrompt, parseSift, parseSiftWhy, cleanItems, localVerdict, SIFT_VERSION, SIFT_BATCH_MAX } from "EXT/sift.js";
 
 /* JavaScriptCore has no URL. The rules only read the scheme, host, path and
    query of an address, so a small parser is enough. */
@@ -140,6 +140,7 @@ const PAGE_FOR = (p) => ({
 globalThis.FXBrain = {
   version: "BUILT_FROM",
   siftVersion: SIFT_VERSION,
+  siftBatch: SIFT_BATCH_MAX,
   schema: () => out(VERDICT_SCHEMA),
 
   /** An adult search is stopped before any model is asked. "" when it is not one. */

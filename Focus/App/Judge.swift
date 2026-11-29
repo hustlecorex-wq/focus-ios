@@ -149,17 +149,27 @@ final class Judge {
             asked.insert(p.key)
             ask.append((i, item, p.key))
         }
-        guard !ask.isEmpty,
-              let p = brain.siftPrompt(items: ask.map { $0.item }, query: query, site: site, where: place, away: away) else { return noise }
-        guard let answer = try? await Gemini.ask(system: p.system, prompt: p.prompt, schema: brain.schema),
-              let picked = brain.siftParse(answer, count: ask.count) else { return noise }
-        let at = Date()
-        store.update { data in
-            for (j, a) in ask.enumerated() {
-                data.sift[scope + a.key] = SiftMemo(noise: picked.contains(j), why: "", at: at, v: self.brain.siftVersion)
+        guard !ask.isEmpty else { return noise }
+        // Short lists are judged better, and asked side by side they take no longer.
+        let size = brain.siftBatch
+        let parts = stride(from: 0, to: ask.count, by: size).map { Array(ask[$0..<min($0 + size, ask.count)]) }
+        let running = parts.map { part in
+            Task { () -> [Int] in
+                guard let p = brain.siftPrompt(items: part.map { $0.item }, query: query, site: site, where: place, away: away),
+                      let answer = try? await Gemini.ask(system: p.system, prompt: p.prompt, schema: brain.schema),
+                      let picked = brain.siftParse(answer, count: part.count) else { return [] }
+                let at = Date()
+                store.update { data in
+                    for (j, a) in part.enumerated() {
+                        data.sift[scope + a.key] = SiftMemo(noise: picked.contains(j), why: "", at: at, v: self.brain.siftVersion)
+                    }
+                }
+                return part.enumerated().filter { picked.contains($0.offset) }.map { $0.element.index }
             }
         }
-        for (j, a) in ask.enumerated() where picked.contains(j) { noise[a.index] = true }
+        for task in running {
+            for i in await task.value { noise[i] = true }
+        }
         // The same video twice on one page gets the one answer.
         for (i, p) in prepared.enumerated() where !p.key.isEmpty {
             if let memo = store.data.sift[scope + p.key], memo.noise { noise[i] = true }

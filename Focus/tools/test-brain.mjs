@@ -77,6 +77,7 @@ check('one item answered without a number still counts', B.siftParse(JSON.string
 check('the why is read off an explained answer', B.siftWhy(JSON.stringify({ verdict: 'distraction', confidence: 0.9, scope: 'page', reason: 'noise: 1 | gaming, nothing to learn' })) === 'Gaming, nothing to learn.');
 const ex = JSON.parse(B.siftPrompt(JSON.stringify({ items: [prep[0].item], site: 'youtube', explain: true })));
 check('one video opened on its own is judged with a reason', ex.prompt.includes('They opened this video on YouTube') && ex.system.includes('noise: 1 |'));
+check('lists are asked in the extension batch size', B.siftBatch === sift.SIFT_BATCH_MAX && B.siftVersion === sift.SIFT_VERSION);
 check('the schema is the extension schema', B.schema() === JSON.stringify(focus.VERDICT_SCHEMA));
 check('no long dashes anywhere in the bundle', !/[\u2013\u2014]/.test(fs.readFileSync(path.join(HERE, '..', 'Web', 'brain.js'), 'utf8')));
 

@@ -12,6 +12,8 @@ final class Brain {
     private let api: JSValue?
     let version: String
     let siftVersion: Int
+    /// Videos per question to the model.
+    let siftBatch: Int
     /// The answer shape the model is held to (the extension's VERDICT_SCHEMA).
     let schema: Any
 
@@ -30,6 +32,8 @@ final class Brain {
         self.api = api
         version = api?.objectForKeyedSubscript("version")?.toString() ?? "missing"
         siftVersion = Int(api?.objectForKeyedSubscript("siftVersion")?.toInt32() ?? 1)
+        let batch = Int(api?.objectForKeyedSubscript("siftBatch")?.toInt32() ?? 0)
+        siftBatch = batch > 0 ? batch : 10
         schema = (try? JSONSerialization.jsonObject(with: Data(schemaText.utf8))) ?? [String: Any]()
     }
 

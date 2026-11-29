@@ -260,7 +260,8 @@ html.fx-hold #player::after { content: ""; position: absolute; left: 50%; top: 5
     firstQueued = queue.length ? Date.now() : 0;
     if (queue.length) queueTimer = setTimeout(flush, 0);
     if (!batch.length) return;
-    const reply = await ask({ type: "sift", site: SITE, query: query(), where: where(), items: batch.map((b) => b.item) });
+    // Longer than one slow model and its stand-in, so a late answer still hides its junk.
+    const reply = await ask({ type: "sift", site: SITE, query: query(), where: where(), items: batch.map((b) => b.item) }, 15000);
     const noise = reply && Array.isArray(reply.noise) ? reply.noise : [];
     batch.forEach((b, i) => {
       if (b.el.getAttribute("data-fx-key") !== b.key) return;
