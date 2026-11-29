@@ -1,0 +1,95 @@
+# ---------------------------------------------------------------------------
+# Focus for iPhone: compile check, simulator screenshots, or a signed build
+# uploaded to TestFlight.
+#
+# This repo is a public build mirror of the Focus folder of the private
+# iphone-apps repo (scripts/mirror.mjs Focus there). GitHub builds public
+# repos on its standard Mac runners for free; the private repo's Mac minutes
+# were blocked by billing on 2026-11-26.
+#
+# SAFETY: started by hand only (workflow_dispatch needs write access to the
+# repo). No push or pull_request trigger, so code from a fork can never run
+# with the signing secrets. Secret values are masked in the logs.
+#
+# SECRETS (testflight only)
+#   APP_STORE_CONNECT_ISSUER_ID, APP_STORE_CONNECT_KEY_IDENTIFIER,
+#   APP_STORE_CONNECT_PRIVATE_KEY (the .p8), CERTIFICATE_PRIVATE_KEY (PEM key of
+#   the team's existing Apple Distribution certificate; the team is at its limit
+#   of three, so CI reuses one).
+#   GEMINI_API_KEY (every mode): the free Gemini key the app judges searches
+#   with, baked into Info.plist by Focus/postgen.sh. Never in git.
+# ---------------------------------------------------------------------------
+name: iOS
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'compile = simulator check, screens = simulator screenshots, testflight = signed upload'
+        type: choice
+        options: [compile, screens, testflight]
+        default: compile
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      APPS: Focus
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Upload is refused below the iOS 26 SDK, and only at the very last step.
+      - name: Select newest Xcode and verify the iOS SDK
+        run: |
+          set -e
+          NEWEST=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$NEWEST" ] || { echo "::error::No Xcode on this runner."; exit 1; }
+          sudo xcode-select -s "$NEWEST/Contents/Developer"
+          xcodebuild -version
+          SDK=$(xcodebuild -showsdks | grep -o 'iphoneos[0-9][0-9.]*' | sed 's/iphoneos//' | sort -V | tail -1)
+          echo "Newest iOS SDK: $SDK"
+          [ "${SDK%%.*}" -ge 26 ] || { echo "::error::iOS SDK $SDK is below 26. Move to a newer runner image."; exit 1; }
+
+      - name: Preflight - signing credentials
+        if: inputs.mode == 'testflight'
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          fail() { echo "::error::PREFLIGHT: $1"; exit 1; }
+          [ -n "$APP_STORE_CONNECT_ISSUER_ID" ] || fail "APP_STORE_CONNECT_ISSUER_ID is empty."
+          [ -n "$APP_STORE_CONNECT_KEY_IDENTIFIER" ] || fail "APP_STORE_CONNECT_KEY_IDENTIFIER is empty."
+          [ -n "$GEMINI_API_KEY" ] || fail "GEMINI_API_KEY is empty: the app would check nothing."
+          for v in APP_STORE_CONNECT_PRIVATE_KEY CERTIFICATE_PRIVATE_KEY; do
+            val="${!v}"
+            printf '%s' "$val" | grep -q -- '-----BEGIN' || fail "$v is not a PEM key."
+            [ "$(printf '%s\n' "$val" | grep -c '')" -ge 3 ] || fail "$v lost its newlines."
+          done
+          echo "Credentials look well-formed."
+
+      - name: Install tools
+        run: |
+          brew install xcodegen
+          if [ "$MODE" = "testflight" ]; then pipx install codemagic-cli-tools; fi
+
+      - name: Initialize signing keychain
+        if: inputs.mode == 'testflight'
+        run: keychain initialize
+
+      - name: Build
+        env:
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_IDENTIFIER: ${{ secrets.APP_STORE_CONNECT_KEY_IDENTIFIER }}
+          APP_STORE_CONNECT_PRIVATE_KEY: ${{ secrets.APP_STORE_CONNECT_PRIVATE_KEY }}
+          CERTIFICATE_PRIVATE_KEY: ${{ secrets.CERTIFICATE_PRIVATE_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: bash scripts/ci-build.sh
