@@ -42,7 +42,7 @@ final class Store {
 
     private(set) var data = StoreData()
     private let file: URL
-    private var pending: DispatchWorkItem?
+    private var pending: Task<Void, Never>?
 
     private init() {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -57,9 +57,11 @@ final class Store {
     func update(_ change: (inout StoreData) -> Void) {
         change(&data)
         pending?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.save() }
-        pending = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
+        pending = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            guard !Task.isCancelled else { return }
+            self?.save()
+        }
     }
 
     func save() {

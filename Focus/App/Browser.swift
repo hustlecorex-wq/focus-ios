@@ -39,7 +39,7 @@ final class Browser: NSObject, ObservableObject {
         }
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
-        config.userContentController.addScriptMessageHandler(PageBridge(self), contentWorld: world, name: "fx")
+        webView.configuration.userContentController.addScriptMessageHandler(PageBridge(self), contentWorld: world, name: "fx")
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true

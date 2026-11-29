@@ -16,19 +16,21 @@ final class Brain {
     let schema: Any
 
     private init() {
-        context = JSContext()!
-        context.exceptionHandler = { _, error in
+        let ctx: JSContext = JSContext()
+        ctx.exceptionHandler = { _, error in
             NSLog("Focus brain: %@", error?.toString() ?? "unknown error")
         }
         let source = Bundle.main.url(forResource: "brain", withExtension: "js")
             .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-        context.evaluateScript(source)
-        let api = context.objectForKeyedSubscript("FXBrain")
-        self.api = (api?.isUndefined ?? true) ? nil : api
+        ctx.evaluateScript(source)
+        let found: JSValue? = ctx.objectForKeyedSubscript("FXBrain")
+        let api: JSValue? = (found == nil || found!.isUndefined) ? nil : found
+        let schemaText = api?.invokeMethod("schema", withArguments: [])?.toString() ?? "{}"
+        context = ctx
+        self.api = api
         version = api?.objectForKeyedSubscript("version")?.toString() ?? "missing"
         siftVersion = Int(api?.objectForKeyedSubscript("siftVersion")?.toInt32() ?? 1)
-        let schemaText = api?.invokeMethod("schema", withArguments: [])?.toString() ?? "{}"
-        schema = (try? JSONSerialization.jsonObject(with: Data(schemaText.utf8))) ?? [:]
+        schema = (try? JSONSerialization.jsonObject(with: Data(schemaText.utf8))) ?? [String: Any]()
     }
 
     var ready: Bool { api != nil }

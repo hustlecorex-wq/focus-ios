@@ -54,9 +54,13 @@ final class AppModel: ObservableObject {
     @Published var engine: Engine = .web
     @Published var text = ""
     @Published var note: String?
-    @Published private(set) var recent: [Recent] = Store.shared.data.recent
+    @Published private(set) var recent: [Recent] = []
     /// Bumped to put the cursor back in the search field.
     @Published var focusField = 0
+
+    private init() {
+        recent = Store.shared.data.recent
+    }
 
     /// Why nothing will be checked, when that is the case. Shown under the search field.
     var setupProblem: String? {

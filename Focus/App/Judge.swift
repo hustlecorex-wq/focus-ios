@@ -29,8 +29,8 @@ struct VideoOutcome {
 final class Judge {
     static let shared = Judge()
 
-    private let brain = Brain.shared
-    private let store = Store.shared
+    private var brain: Brain { Brain.shared }
+    private var store: Store { Store.shared }
     private var videoTasks: [String: Task<VideoOutcome, Never>] = [:]
 
     static func norm(_ q: String) -> String {
